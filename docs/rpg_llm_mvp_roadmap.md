@@ -56,13 +56,11 @@ uv run streamlit run examples/debug_app.py
 - Deterministic fallback narration for missing or failed providers.
 - Focused tests for prompt grounding, hidden-goal protection, localized output, provider failures, and resolved move outcomes.
 
-Follow-up: add the Google Gemini provider using the same interface, reading its API key from environment variables or Streamlit secrets without committing credentials.
+The Google Gemini provider uses the same interface. Keys can be entered per session or configured through the server environment or Streamlit secrets.
 
-#### Phase 6: Connect narration to Streamlit — Ollama complete
+#### Phase 6: Connect narration to Streamlit — Ollama and Gemini complete
 
-The debug app passes the committed move to narration, stores and displays the latest response separately, and only generates text when moving. It checks or starts local Ollama, lists installed models, and reports errors while keeping a deterministic fallback.
-
-Follow-up for Gemini: document secrets configuration in `.streamlit/secrets.toml.example`; never commit local secrets.
+The debug app passes the committed move to narration, stores and displays the latest response separately, and only generates text when moving. It checks or starts local Ollama, lists installed models, supports Gemini with a session or server key, and reports errors while keeping a deterministic fallback. `.streamlit/secrets.toml.example` documents server secrets; never commit local secrets.
 
 #### Phase 7: Prepare `app.py`
 

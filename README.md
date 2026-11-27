@@ -81,9 +81,9 @@ uv run streamlit run examples/debug_app.py
 
 Use the arrow buttons to move. The debug app supports biome events, resettable `GameState`, recent-turn history, color or image tiles, an adjustable vision radius, fog toggles, and an English/Spanish language selector. The selected language also controls the mechanical event phrases and clues shown in the turn log. Its player and goal markers are procedurally drawn RGBA sprites with transparent backgrounds.
 
-The **Ollama** sidebar panel checks whether the local server is available, lets you start it or refresh its status, and lists installed models. Select one and enable Ollama narration to generate a response after each move. Narration is disabled by default; when disabled or unavailable, the app uses deterministic narration and remains playable. Provider errors are shown in the app. A generation request can take up to 120 seconds.
+Choose **Ollama** or **Gemini** under the narration provider selector, then enable AI narration to generate a response after each move. Narration is disabled by default; when disabled or unavailable, the app uses deterministic narration and remains playable. Provider errors are shown in the app. A generation request can take up to 120 seconds. The app never switches providers automatically.
 
-The start button runs `ollama serve` on the machine hosting Streamlit, only if the server is not already reachable. Ollama must be installed and available on that machine's PATH; the app does not download models or stop an existing server. Install models separately with `ollama pull <model-name>`, then refresh the list.
+The **Ollama** sidebar panel checks whether the local server is available, lets you start it or refresh its status, and lists installed models. The start button runs `ollama serve` on the machine hosting Streamlit, only if the server is not already reachable. Ollama must be installed and available on that machine's PATH; the app does not download models or stop an existing server. Install models separately with `ollama pull <model-name>`, then refresh the list.
 
 The language selection is carried into both the rules layer and the narration prompt, so generated narration uses the selected language.
 
@@ -112,6 +112,14 @@ uv run python examples/narration_demo.py
 ```
 
 The script uses the default model above. To choose another installed model, add `--model <model-name>`. It connects to Ollama at `http://localhost:11434`, allows up to 120 seconds for the request, and reports errors if the service or model is unavailable.
+
+## Gemini narration and API keys
+
+Select **Gemini** in the debug app, enter a Gemini API key in the masked field, choose a model (default: `gemini-3.5-flash-lite`), and enable AI narration. The entered key is held in the browser and the server's session memory, not saved by the app. Use **Clear session key** when finished. Do not paste a key into chat, screenshots, logs, or source code.
+
+Alternatively, on a trusted private deployment select **Server configuration** and set `GEMINI_API_KEY` in the server's environment or copy `.streamlit/secrets.toml.example` to `.streamlit/secrets.toml` and replace the placeholder locally. The environment variable takes precedence. The actual secrets file is ignored by Git. **Anyone with access to this app can consume the server-configured key's quota**; restrict access and do not use a shared server key on an unauthenticated public app.
+
+A masked field does not protect a key from the app's server operator or a compromised server. Only enter your key into an app you trust, and use authenticated HTTPS for remote access. Selecting Gemini and moving while narration is enabled sends the narration prompt, including recent game events and player state, to Google's API; requests may incur charges and are subject to [Google's terms](https://aistudio.google.com/docs/terms). Model availability and pricing depend on your account. No Gemini request is made just by changing settings.
 
 ## Why this project
 
@@ -182,11 +190,10 @@ grid-rpg-ai/
 
 This repository is currently a **work in progress**.
 
-The deterministic game loop and local Ollama narration are implemented in the Streamlit debug app. Movement, biome events, state persistence, fog of war, discovery, and victory checks are connected.
+The deterministic game loop and Ollama/Gemini narration are implemented in the Streamlit debug app. Movement, biome events, state persistence, fog of war, discovery, and victory checks are connected.
 
 ## Next steps
 
-- Add Google Gemini as an optional narration provider with secure API key configuration.
 - Refactor the integrated sandbox into the final `app.py`.
 - Add an end-to-end movement, event, state, and narration test.
 - Add a clean screenshot or GIF for the repository page.

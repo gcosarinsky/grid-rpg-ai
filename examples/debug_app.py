@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from html import escape
 from pathlib import Path
 from random import Random
@@ -9,7 +10,9 @@ import streamlit as st
 from grid_rpg_ai.data.maps import get_map
 from grid_rpg_ai.gamestate import GameState
 from grid_rpg_ai.llm import (
+    DEFAULT_GEMINI_MODEL,
     DEFAULT_OLLAMA_MODEL,
+    GeminiProvider,
     NarrationError,
     NarrationResponse,
     OllamaProvider,
@@ -111,7 +114,44 @@ def ollama_controls(language: Language) -> None:
             key="ollama_model",
             disabled=not models,
         )
-        st.checkbox(text("enable_llm", language), key="narration_enabled")
+
+
+def clear_gemini_session_key() -> None:
+    st.session_state.gemini_session_key = ""
+
+
+def gemini_controls(language: Language) -> None:
+    with st.expander("Gemini", expanded=True):
+        st.info(text("gemini_privacy", language))
+        st.text_input(text("gemini_model", language), value=DEFAULT_GEMINI_MODEL, key="gemini_model")
+        source = st.radio(
+            text("gemini_key_source", language),
+            options=["session", "server"],
+            format_func=lambda value: text(
+                "gemini_session_source" if value == "session" else "gemini_server_source",
+                language,
+            ),
+            key="gemini_key_source",
+        )
+        if source == "session":
+            st.text_input(text("gemini_api_key", language), type="password", key="gemini_session_key")
+            st.caption(text("gemini_session_privacy", language))
+            st.button(text("gemini_clear_key", language), on_click=clear_gemini_session_key)
+        else:
+            st.warning(text("gemini_server_privacy", language))
+
+
+def server_gemini_key() -> str:
+    key = os.environ.get("GEMINI_API_KEY")
+    if key is not None:
+        return key.strip()
+    try:
+        key = st.secrets.get("GEMINI_API_KEY", "")
+    except FileNotFoundError:
+        return ""
+    if not isinstance(key, str):
+        raise NarrationError("GEMINI_API_KEY must be a string.")
+    return key.strip()
 
 
 def move_player(direction: str, event_chance: float, language: Language) -> None:
@@ -128,17 +168,33 @@ def move_player(direction: str, event_chance: float, language: Language) -> None
     context = build_narration_context(state, MAP, result, language)
     if not st.session_state.narration_enabled:
         st.session_state.narration_response = generate_narration(context)
-    elif not st.session_state.ollama_models or not st.session_state.ollama_model:
-        fallback = generate_narration(context)
-        st.session_state.narration_response = NarrationResponse(
-            text=fallback.text,
-            used_fallback=True,
-            error=text("ollama_select_model", language),
-        )
     else:
-        provider = OllamaProvider(model=st.session_state.ollama_model, timeout=120)
-        with st.spinner(text("generating_narration", language)):
-            st.session_state.narration_response = generate_narration(context, provider)
+        try:
+            if st.session_state.narration_provider == "Ollama":
+                if not st.session_state.ollama_models or not st.session_state.ollama_model:
+                    raise NarrationError(text("ollama_select_model", language))
+                provider = OllamaProvider(model=st.session_state.ollama_model, timeout=120)
+            elif st.session_state.narration_provider == "Gemini":
+                if st.session_state.gemini_key_source == "session":
+                    api_key = st.session_state.gemini_session_key.strip()
+                elif st.session_state.gemini_key_source == "server":
+                    api_key = server_gemini_key()
+                else:
+                    raise NarrationError("Invalid Gemini API key source.")
+                if not api_key:
+                    raise NarrationError(text("gemini_missing_key", language))
+                provider = GeminiProvider(
+                    api_key=api_key, model=st.session_state.gemini_model.strip(), timeout=120
+                )
+            else:
+                raise NarrationError("Invalid narration provider.")
+            with st.spinner(text("generating_narration", language)):
+                st.session_state.narration_response = generate_narration(context, provider)
+        except NarrationError as exc:
+            fallback = generate_narration(context)
+            st.session_state.narration_response = NarrationResponse(
+                text=fallback.text, used_fallback=True, error=str(exc)
+            )
 
 
 def render_narration_panel(language: Language, sidebar: bool = False) -> None:
@@ -242,7 +298,16 @@ def main() -> None:
         )
         st.title(text("title", language))
         st.caption(text("caption", language))
-        ollama_controls(language)
+        provider_choice = st.selectbox(
+            text("narration_provider", language),
+            options=["Ollama", "Gemini"],
+            key="narration_provider",
+        )
+        if provider_choice == "Ollama":
+            ollama_controls(language)
+        else:
+            gemini_controls(language)
+        st.checkbox(text("enable_llm", language), key="narration_enabled")
         st.subheader(text("move", language))
         event_chance = (
             DEFAULT_EVENT_CHANCE

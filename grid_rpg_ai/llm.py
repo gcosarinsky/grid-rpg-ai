@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Mapping, Protocol
 from urllib.error import HTTPError, URLError
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener, urlopen
 
 from .data.maps import MapData
 from .gamestate import GameState, MoveResult, Position
@@ -14,6 +15,7 @@ from .localization import Language, normalize_language
 
 DEFAULT_OLLAMA_URL = "http://localhost:11434"
 DEFAULT_OLLAMA_MODEL = "llama3.1:8b"
+DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
 DEFAULT_TIMEOUT_SECONDS = 30.0
 MAX_RECENT_LOG_ENTRIES = 5
 ENVIRONMENT_CUES: dict[str, dict[Language, str]] = {
@@ -308,3 +310,63 @@ class OllamaProvider:
         if not isinstance(narration, str) or not narration.strip():
             raise NarrationError("Ollama returned an invalid or empty response.")
         return narration.strip()
+
+
+class _NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+@dataclass(frozen=True)
+class GeminiProvider:
+    api_key: str = field(repr=False)
+    model: str = DEFAULT_GEMINI_MODEL
+    timeout: float = DEFAULT_TIMEOUT_SECONDS
+
+    def generate(self, prompt: str) -> str:
+        if not self.api_key or any(ord(char) < 33 or ord(char) > 126 for char in self.api_key):
+            raise NarrationError("A valid Gemini API key is required.")
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", self.model):
+            raise NarrationError("Invalid Gemini model name.")
+
+        request = Request(
+            f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:generateContent",
+            data=json.dumps({
+                "contents": [{"parts": [{"text": prompt}]}],
+                "generationConfig": {"maxOutputTokens": 1024},
+            }).encode("utf-8"),
+            headers={"Content-Type": "application/json", "x-goog-api-key": self.api_key},
+            method="POST",
+        )
+        try:
+            with build_opener(_NoRedirect()).open(request, timeout=self.timeout) as response:
+                payload = json.loads(response.read().decode("utf-8"))
+        except HTTPError as exc:
+            raise NarrationError(f"Gemini returned HTTP {exc.code}.") from exc
+        except (URLError, TimeoutError, OSError):
+            raise NarrationError("Could not connect to Gemini.") from None
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            raise NarrationError("Gemini returned an invalid response.") from None
+
+        if not isinstance(payload, dict):
+            raise NarrationError("Gemini returned an invalid response.")
+        candidates = payload.get("candidates")
+        if not isinstance(candidates, list) or not candidates or not isinstance(candidates[0], dict):
+            raise NarrationError("Gemini returned no response, or the prompt was blocked.")
+        candidate = candidates[0]
+        if candidate.get("finishReason") not in (None, "STOP"):
+            raise NarrationError("Gemini did not finish its response, or the response was blocked.")
+        content = candidate.get("content")
+        parts = content.get("parts") if isinstance(content, dict) else None
+        if not isinstance(parts, list):
+            raise NarrationError("Gemini returned an invalid or empty response.")
+        narration = "".join(
+            part["text"]
+            for part in parts
+            if isinstance(part, dict)
+            and not part.get("thought", False)
+            and isinstance(part.get("text"), str)
+        ).strip()
+        if not narration:
+            raise NarrationError("Gemini returned an invalid or empty response.")
+        return narration

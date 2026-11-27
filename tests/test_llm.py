@@ -2,7 +2,7 @@ import importlib.util
 import json
 import sys
 from pathlib import Path
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 from urllib.request import Request
 
 import pytest
@@ -12,6 +12,7 @@ from grid_rpg_ai.data.maps import create_map_from_grid
 from grid_rpg_ai.gamestate import GameState, MoveResult
 from grid_rpg_ai.llm import (
     NarrationError,
+    GeminiProvider,
     OllamaProvider,
     OllamaUnavailable,
     build_narration_context,
@@ -206,6 +207,123 @@ def test_ollama_provider_posts_non_streaming_request(monkeypatch):
         "options": {"num_predict": 160},
     }
     assert captured["timeout"] == 4.0
+
+
+def test_gemini_provider_posts_prompt_with_key_in_header(monkeypatch):
+    seen = {}
+
+    class FakeResponse:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def read(self):
+            return json.dumps({
+                "candidates": [{
+                    "finishReason": "STOP",
+                    "content": {"parts": [
+                        {"text": "private reasoning", "thought": True},
+                        {"text": "The wind "}, {"text": "stirs."},
+                    ]},
+                }],
+            }).encode("utf-8")
+
+    class FakeOpener:
+        def open(self, request, timeout):
+            seen["request"] = request
+            seen["timeout"] = timeout
+            return FakeResponse()
+
+    def fake_build_opener(handler):
+        assert isinstance(handler, llm._NoRedirect)
+        assert handler.redirect_request(None, None, 302, "", {}, "https://example.com") is None
+        return FakeOpener()
+
+    monkeypatch.setattr(llm, "build_opener", fake_build_opener)
+    provider = GeminiProvider(api_key="test-key", model="gemini-test", timeout=4)
+    assert provider.generate("Tell the story.") == "The wind stirs."
+    request = seen["request"]
+    assert request.full_url == (
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-test:generateContent"
+    )
+    assert request.get_header("X-goog-api-key") == "test-key"
+    assert json.loads(request.data) == {
+        "contents": [{"parts": [{"text": "Tell the story."}]}],
+        "generationConfig": {"maxOutputTokens": 1024},
+    }
+    assert seen["timeout"] == 4
+    assert "test-key" not in repr(provider)
+
+
+@pytest.mark.parametrize("model", ["", "../other", "x?key=secret", "x/y"])
+def test_gemini_rejects_invalid_model_names_without_request(monkeypatch, model):
+    def fail_if_called(*args, **kwargs):
+        pytest.fail("Invalid configuration must not send a request")
+
+    monkeypatch.setattr(llm, "build_opener", fail_if_called)
+    with pytest.raises(NarrationError, match="model name"):
+        GeminiProvider(api_key="test-key", model=model).generate("prompt")
+
+
+def test_gemini_provider_failure_does_not_expose_key(monkeypatch):
+    class FakeOpener:
+        def open(self, request, timeout):
+            raise HTTPError(request.full_url, 403, "test-key", {}, None)
+
+    monkeypatch.setattr(llm, "build_opener", lambda *_args: FakeOpener())
+    response = generate_narration(make_context(), GeminiProvider(api_key="test-key"))
+    assert response.used_fallback
+    assert response.error == "Gemini returned HTTP 403."
+    assert "test-key" not in response.error
+
+
+def test_gemini_network_error_does_not_expose_key(monkeypatch):
+    class FakeOpener:
+        def open(self, request, timeout):
+            raise URLError("failed with test-key")
+
+    monkeypatch.setattr(llm, "build_opener", lambda *_args: FakeOpener())
+    response = generate_narration(make_context(), GeminiProvider(api_key="test-key"))
+    assert response.used_fallback
+    assert response.error == "Could not connect to Gemini."
+
+
+@pytest.mark.parametrize("key", ["", "invalid\nkey", "invalid key"])
+def test_gemini_rejects_invalid_keys_without_request(monkeypatch, key):
+    def fail_if_called(*args, **kwargs):
+        pytest.fail("Invalid configuration must not send a request")
+
+    monkeypatch.setattr(llm, "build_opener", fail_if_called)
+    with pytest.raises(NarrationError, match="API key"):
+        GeminiProvider(api_key=key).generate("prompt")
+
+
+@pytest.mark.parametrize("payload", [
+    {"promptFeedback": {"blockReason": "SAFETY"}},
+    {"candidates": [{"finishReason": "SAFETY"}]},
+    {"candidates": [{"finishReason": "MAX_TOKENS"}]},
+    {"candidates": [{"content": {"parts": []}}]},
+])
+def test_gemini_rejects_blocked_incomplete_or_empty_output(monkeypatch, payload):
+    class FakeResponse:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def read(self):
+            return json.dumps(payload).encode("utf-8")
+
+    class FakeOpener:
+        def open(self, request, timeout):
+            return FakeResponse()
+
+    monkeypatch.setattr(llm, "build_opener", lambda *_args: FakeOpener())
+    with pytest.raises(NarrationError):
+        GeminiProvider(api_key="test-key").generate("prompt")
 
 
 def test_list_ollama_models_reads_installed_names(monkeypatch):

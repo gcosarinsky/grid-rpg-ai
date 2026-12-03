@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+from functools import lru_cache
 from pathlib import Path
 from typing import Dict, Iterable, Optional, Set, Tuple
 
 from PIL import Image, ImageColor, ImageDraw
 
 from grid_rpg_ai.data.biomes import BIOMES, VALID_BIOME_KEYS, get_biome
+from grid_rpg_ai.data.maps import validate_grid
 
 
 Coord = Tuple[int, int]
@@ -32,28 +34,27 @@ def make_color_tile(color: str, size: int = TILE_SIZE, label: Optional[str] = No
 
 
 def make_player_sprite(size: int = TILE_SIZE) -> Image.Image:
-    img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-    draw = ImageDraw.Draw(img)
-    alpha = 225
-    ink = (25, 25, 35, alpha)
-    figure = (255, 235, 190, alpha)
-    width = max(1, size // 12)
-    cx = size // 2
-    head_radius = max(2, size // 9)
-    head_y = size // 4
-    shoulder_y = size // 2
-    hip_y = size * 3 // 4
-    draw.ellipse(
-        (cx - head_radius, head_y - head_radius, cx + head_radius, head_y + head_radius),
-        fill=figure,
-        outline=ink,
-        width=width,
-    )
-    draw.line((cx, head_y + head_radius, cx, hip_y), fill=ink, width=width)
-    draw.line((size // 4, shoulder_y, size * 3 // 4, shoulder_y), fill=ink, width=width)
-    draw.line((cx, hip_y, size // 3, size - 2), fill=ink, width=width)
-    draw.line((cx, hip_y, size * 2 // 3, size - 2), fill=ink, width=width)
-    return img
+    return _load_player_sprite(size).copy()
+
+
+@lru_cache(maxsize=16)
+def _load_player_sprite(size: int) -> Image.Image:
+    if size <= 0:
+        raise ValueError("Sprite size must be positive")
+
+    path = Path(__file__).resolve().parent / "assets" / "player_sprite.png"
+    with Image.open(path) as source:
+        image = source.convert("RGBA")
+
+    # Ignore almost invisible alpha noise when finding the illustrated character.
+    bounds = image.getchannel("A").point(lambda alpha: 255 if alpha > 2 else 0).getbbox()
+    if bounds is None:
+        raise ValueError(f"Player sprite has no visible pixels: {path}")
+    image = image.crop(bounds)
+    image.thumbnail((size, size), Image.Resampling.LANCZOS)
+    sprite = Image.new("RGBA", (size, size))
+    sprite.alpha_composite(image, ((size - image.width) // 2, (size - image.height) // 2))
+    return sprite
 
 
 def make_goal_sprite(size: int = TILE_SIZE) -> Image.Image:
@@ -182,6 +183,39 @@ def build_static_map(grid: Iterable[Iterable[str]], tiles: Dict[str, Image.Image
     return canvas
 
 
+def build_biome_mask(grid: Iterable[Iterable[str]], tile_size: int = TILE_SIZE) -> Image.Image:
+    """Draw each biome as a solid color, without labels or grid lines."""
+    grid = [list(row) for row in grid]
+    validate_grid(grid)
+    if tile_size <= 0:
+        raise ValueError("Tile size must be positive")
+
+    image = Image.new("RGB", (len(grid[0]) * tile_size, len(grid) * tile_size))
+    draw = ImageDraw.Draw(image)
+    for y, row in enumerate(grid):
+        for x, biome_key in enumerate(row):
+            left, top = x * tile_size, y * tile_size
+            draw.rectangle(
+                (left, top, left + tile_size - 1, top + tile_size - 1),
+                fill=get_biome(biome_key).color,
+            )
+    return image
+
+
+def load_map_image(
+    image_path: str | Path, width: int, height: int, tile_size: int = TILE_SIZE
+) -> Image.Image:
+    if width <= 0 or height <= 0 or tile_size <= 0:
+        raise ValueError("Map dimensions and tile size must be positive")
+
+    with Image.open(image_path) as image:
+        if image.width * height != image.height * width:
+            raise ValueError("Map image aspect ratio must match the grid")
+        return image.convert("RGBA").resize(
+            (width * tile_size, height * tile_size), Image.Resampling.LANCZOS
+        )
+
+
 def render_frame(
     base_map: Image.Image,
     grid: Iterable[Iterable[str]],
@@ -192,20 +226,29 @@ def render_frame(
     tile_size: int = TILE_SIZE,
     goal_pos: Optional[Coord] = None,
     goal_sprite: Optional[Image.Image] = None,
+    show_grid: bool = False,
 ) -> Image.Image:
+    """Render fog and markers over a base map; tiles is retained for compatibility."""
     grid = [list(row) for row in grid]
     visibility = [list(row) for row in visibility]
     frame = base_map.copy()
 
-    if tiles is None:
-        raise ValueError("tiles is required for fog re-rendering")
-
     for y, row in enumerate(grid):
-        for x, biome_key in enumerate(row):
+        for x, _ in enumerate(row):
             state = visibility[y][x]
             if state != "visible":
-                fogged = apply_fog(tiles[biome_key], state)
-                frame.paste(fogged, (x * tile_size, y * tile_size))
+                left, top = x * tile_size, y * tile_size
+                area = (left, top, left + tile_size, top + tile_size)
+                frame.paste(apply_fog(base_map.crop(area), state), (left, top))
+
+    if show_grid:
+        overlay = Image.new("RGBA", frame.size)
+        draw = ImageDraw.Draw(overlay)
+        for x in range(1, len(grid[0])):
+            draw.line((x * tile_size, 0, x * tile_size, frame.height - 1), fill=(255, 255, 255, 128))
+        for y in range(1, len(grid)):
+            draw.line((0, y * tile_size, frame.width - 1, y * tile_size), fill=(255, 255, 255, 128))
+        frame.alpha_composite(overlay)
 
     if player_sprite is None:
         player_sprite = make_player_sprite(tile_size)

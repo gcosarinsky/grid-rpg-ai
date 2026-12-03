@@ -32,6 +32,7 @@ from grid_rpg_ai.render import (
     TILE_SIZE,
     build_static_map,
     compute_visibility,
+    load_map_image,
     load_tiles,
     render_frame,
 )
@@ -49,6 +50,12 @@ def cached_tiles(mode: str):
         tiles_dir=tiles_dir if mode == "folder" else None,
         fallback_to_colors=False,
     )
+
+
+@st.cache_data(max_entries=1)
+def cached_generated_map():
+    image_path = Path(__file__).resolve().parents[1] / "grid_rpg_ai" / "assets" / "ai_gen_default_map.png"
+    return load_map_image(image_path, MAP.width, MAP.height, TILE_SIZE)
 
 
 def new_game_state() -> GameState:
@@ -355,15 +362,21 @@ def main() -> None:
             fog_enabled = st.checkbox(
                 text("enable_fog", language), value=True, key="fog_enabled"
             )
+            show_grid = st.checkbox(
+                text("show_grid", language), value=False, key="show_grid"
+            )
             st.checkbox(
                 text("enable_events", language), value=True, key="events_enabled"
             )
             tile_style = st.radio(
                 text("tile_style", language),
-                options=[text("colors", language), text("images", language)],
+                options=["colors", "images", "generated_map"],
+                format_func=lambda value: text(value, language),
                 horizontal=True,
+                key="map_style",
             )
-            tile_mode = "colors" if tile_style == text("colors", language) else "folder"
+            if tile_style == "generated_map":
+                st.caption(text("generated_map_notice", language))
             narration_position = st.radio(
                 text("narration", language),
                 options=[text("above_map", language), text("right_side", language)],
@@ -399,16 +412,24 @@ def main() -> None:
         else [["visible"] * MAP.width for _ in range(MAP.height)]
     )
 
-    tiles = cached_tiles(tile_mode)
-    base_map = build_static_map(MAP.grid, tiles, TILE_SIZE)
+    if tile_style == "generated_map":
+        try:
+            base_map = cached_generated_map()
+        except (OSError, ValueError) as exc:
+            st.error(f"{text('generated_map_error', language)}: {exc}")
+            st.stop()
+    else:
+        tile_mode = "colors" if tile_style == "colors" else "folder"
+        tiles = cached_tiles(tile_mode)
+        base_map = build_static_map(MAP.grid, tiles, TILE_SIZE)
     frame = render_frame(
         base_map,
         MAP.grid,
         displayed_visibility,
         player_pos=position,
-        tiles=tiles,
         tile_size=TILE_SIZE,
         goal_pos=MAP.goal,
+        show_grid=show_grid,
     )
 
     display_width = round(frame.width * map_zoom / 100)

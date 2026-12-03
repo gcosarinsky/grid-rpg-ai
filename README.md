@@ -68,20 +68,58 @@ Planned module responsibilities:
 
 This structure keeps rendering independent from rules, and it makes the project easier to test and extend.
 
-## Fog of war sandbox
+## Debug app
 
 The experimental Streamlit demo runs the integrated game loop: validated movement, biome events, persistent state, discovery, fog of war, and victory checks. Run it from the repository root with:
 
 ```powershell
 uv sync
-uv run streamlit run examples/fog_sandbox.py
+uv run streamlit run examples/debug_app.py
 ```
 
-`uv sync` installs the project in editable mode, so the demo imports `grid_rpg_ai` as an installed package rather than modifying `sys.path`.
+`uv sync` installs the project in editable mode, so the app imports `grid_rpg_ai` as an installed package rather than modifying `sys.path`.
 
-Use the arrow buttons to move. The sandbox supports biome events, resettable `GameState`, recent-turn history, color or image tiles, an adjustable vision radius, fog toggles, and an English/Spanish language selector. The selected language also controls the mechanical event phrases and clues shown in the turn log. Its player and goal markers are procedurally drawn RGBA sprites with transparent backgrounds.
+Use the arrow buttons to move. The debug app supports biome events, resettable `GameState`, recent-turn history, color or image tiles, an adjustable vision radius, fog toggles, and an English/Spanish language selector. The selected language also controls the mechanical event phrases and clues shown in the turn log. Its player and goal markers are procedurally drawn RGBA sprites with transparent backgrounds.
 
-The language selection is already carried into the rules layer through `resolve_move(..., language=...)`. When the LLM narration layer is connected, the same setting must be included in the narration prompt so generated narration, dialogue, and hints use the selected language too.
+Choose **Ollama** or **Gemini** under the narration provider selector, then enable AI narration to generate a response after each move. Narration is disabled by default; when disabled or unavailable, the app uses deterministic narration and remains playable. Provider errors are shown in the app. A generation request can take up to 120 seconds. The app never switches providers automatically.
+
+The **Ollama** sidebar panel checks whether the local server is available, lets you start it or refresh its status, and lists installed models. The start button runs `ollama serve` on the machine hosting Streamlit, only if the server is not already reachable. Ollama must be installed and available on that machine's PATH; the app does not download models or stop an existing server. Install models separately with `ollama pull <model-name>`, then refresh the list.
+
+The language selection is carried into both the rules layer and the narration prompt, so generated narration uses the selected language.
+
+## Local narration provider
+
+The first narration provider is Ollama. Install Ollama separately and start its local server in a terminal:
+
+```powershell
+ollama serve
+```
+
+Keep that terminal open. If Ollama is already running (for example, through its Windows application), do not start a second server. In another terminal, download the default model:
+
+```powershell
+ollama pull llama3.1:8b
+```
+
+`grid_rpg_ai.llm` builds a bounded prompt from a resolved move and exposes an `OllamaProvider`; it uses Ollama's local HTTP API and does not require an API key. Provider errors can be reported alongside a deterministic fallback, so narration does not control movement or prevent the game from continuing.
+
+The prompt gives the model environmental cues instead of biome names and asks for evocative narration without coordinates or explicit biome names, with style examples. These instructions guide the model but do not guarantee compliance; the engine remains authoritative.
+
+To see an example prompt and Ollama's response in the terminal, run:
+
+```powershell
+uv run python examples/narration_demo.py
+```
+
+The script uses the default model above. To choose another installed model, add `--model <model-name>`. It connects to Ollama at `http://localhost:11434`, allows up to 120 seconds for the request, and reports errors if the service or model is unavailable.
+
+## Gemini narration and API keys
+
+Select **Gemini** in the debug app, enter a Gemini API key in the masked field, choose a model (default: `gemini-3.5-flash-lite`), and enable AI narration. The entered key is held in the browser and the server's session memory, not saved by the app. Use **Clear session key** when finished. Do not paste a key into chat, screenshots, logs, or source code.
+
+Alternatively, on a trusted private deployment select **Server configuration** and set `GEMINI_API_KEY` in the server's environment or copy `.streamlit/secrets.toml.example` to `.streamlit/secrets.toml` and replace the placeholder locally. The environment variable takes precedence. The actual secrets file is ignored by Git. **Anyone with access to this app can consume the server-configured key's quota**; restrict access and do not use a shared server key on an unauthenticated public app.
+
+A masked field does not protect a key from the app's server operator or a compromised server. Only enter your key into an app you trust, and use authenticated HTTPS for remote access. Selecting Gemini and moving while narration is enabled sends the narration prompt, including recent game events and player state, to Google's API; requests may incur charges and are subject to [Google's terms](https://aistudio.google.com/docs/terms). Model availability and pricing depend on your account. No Gemini request is made just by changing settings.
 
 ## Why this project
 
@@ -152,12 +190,10 @@ grid-rpg-ai/
 
 This repository is currently a **work in progress**.
 
-The deterministic game loop is implemented and playable through the Streamlit sandbox. Movement, biome events, state persistence, fog of war, discovery, and victory checks are connected. The next major step is grounded LLM narration.
+The deterministic game loop and Ollama/Gemini narration are implemented in the Streamlit debug app. Movement, biome events, state persistence, fog of war, discovery, and victory checks are connected.
 
 ## Next steps
 
-- Create `llm.py` with a compact prompt, mockable provider, and deterministic fallback.
-- Connect resolved turn narration to the Streamlit session.
 - Refactor the integrated sandbox into the final `app.py`.
 - Add an end-to-end movement, event, state, and narration test.
 - Add a clean screenshot or GIF for the repository page.
@@ -184,7 +220,7 @@ The roadmap suggests using:
 
 - `Streamlit` for the UI.
 - `st.session_state` for persistence during play.
-- `st.secrets` for API key handling.
+- `st.secrets` or environment variables for future API key handling.
 - Short prompts with structured context for the LLM layer.
 - A modular architecture where rules, rendering, and narrative generation remain separate.
 

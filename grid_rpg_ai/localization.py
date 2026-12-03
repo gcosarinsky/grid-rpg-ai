@@ -8,7 +8,7 @@ LANGUAGE_LABELS: dict[Language, str] = {"en": "English", "es": "Español"}
 
 UI_TEXT: dict[str, dict[Language, str]] = {
     "language": {"en": "Language", "es": "Idioma"},
-    "title": {"en": "Grid RPG Engine Sandbox", "es": "Sandbox del motor Grid RPG"},
+    "title": {"en": "Grid RPG Debug App", "es": "App de depuración Grid RPG"},
     "caption": {
         "en": "Playable movement, biome events, discovery, and fog-of-war loop.",
         "es": "Movimiento, eventos de bioma, descubrimiento y niebla de guerra.",
@@ -23,6 +23,49 @@ UI_TEXT: dict[str, dict[Language, str]] = {
     "colors": {"en": "Colors", "es": "Colores"},
     "images": {"en": "Images", "es": "Imágenes"},
     "narration": {"en": "Narration", "es": "Narración"},
+    "narration_provider": {"en": "Narration provider", "es": "Proveedor de narración"},
+    "enable_llm": {"en": "Enable AI narration", "es": "Activar narración con IA"},
+    "gemini_model": {"en": "Gemini model", "es": "Modelo Gemini"},
+    "gemini_key_source": {"en": "API key source", "es": "Origen de la clave API"},
+    "gemini_session_source": {"en": "Enter my key", "es": "Introducir mi clave"},
+    "gemini_server_source": {"en": "Server configuration", "es": "Configuración del servidor"},
+    "gemini_api_key": {"en": "Gemini API key", "es": "Clave API de Gemini"},
+    "gemini_clear_key": {"en": "Clear session key", "es": "Borrar clave de la sesión"},
+    "gemini_missing_key": {
+        "en": "Enter a Gemini API key or configure one on the server.",
+        "es": "Introduce una clave API de Gemini o configura una en el servidor.",
+    },
+    "gemini_privacy": {
+        "en": "Gemini sends the turn context to Google and may incur charges. The server can access your key; use only a trusted app and HTTPS for remote connections.",
+        "es": "Gemini envía el contexto del turno a Google y puede generar costes. El servidor puede acceder a tu clave; usa solo una app de confianza y HTTPS en conexiones remotas.",
+    },
+    "gemini_session_privacy": {
+        "en": "The entered key stays in this server session; clear it when finished.",
+        "es": "La clave introducida permanece en esta sesión del servidor; bórrala al terminar.",
+    },
+    "gemini_server_privacy": {
+        "en": "A server-configured key can be used by anyone who can access this app. Restrict access before using it.",
+        "es": "Cualquiera con acceso a esta app puede usar la clave configurada en el servidor. Restringe el acceso antes de utilizarla.",
+    },
+    "ollama_model": {"en": "Installed model", "es": "Modelo instalado"},
+    "ollama_check": {"en": "Check Ollama / refresh models", "es": "Comprobar Ollama / actualizar modelos"},
+    "ollama_start": {"en": "Start Ollama", "es": "Iniciar Ollama"},
+    "ollama_available": {"en": "Ollama is available.", "es": "Ollama está disponible."},
+    "ollama_unavailable": {"en": "Ollama is unavailable", "es": "Ollama no está disponible"},
+    "ollama_no_models": {
+        "en": "No models are installed. Download one with `ollama pull`, then refresh.",
+        "es": "No hay modelos instalados. Descarga uno con `ollama pull` y actualiza la lista.",
+    },
+    "ollama_select_model": {
+        "en": "Check Ollama and select an installed model to enable narration.",
+        "es": "Comprueba Ollama y selecciona un modelo instalado para activar la narración.",
+    },
+    "narration_fallback": {
+        "en": "AI narration unavailable; showing a deterministic fallback",
+        "es": "Narración con IA no disponible; se muestra una alternativa determinista",
+    },
+    "generating_narration": {"en": "Generating narration...", "es": "Generando narración..."},
+    "starting_ollama": {"en": "Starting Ollama...", "es": "Iniciando Ollama..."},
     "above_map": {"en": "Above map", "es": "Sobre el mapa"},
     "right_side": {"en": "Right side", "es": "A la derecha"},
     "reset_game": {"en": "Reset game", "es": "Reiniciar partida"},

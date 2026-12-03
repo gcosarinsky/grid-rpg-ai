@@ -79,7 +79,17 @@ uv run streamlit run examples/debug_app.py
 
 `uv sync` installs the project in editable mode, so the app imports `grid_rpg_ai` as an installed package rather than modifying `sys.path`.
 
-Use the arrow buttons to move. The debug app supports biome events, resettable `GameState`, recent-turn history, color or image tiles, an adjustable vision radius, fog toggles, and an English/Spanish language selector. The selected language also controls the mechanical event phrases and clues shown in the turn log. Its player and goal markers are procedurally drawn RGBA sprites with transparent backgrounds.
+Use the arrow buttons to move. The debug app supports biome events, resettable `GameState`, recent-turn history, color or image tiles, an adjustable vision radius, fog toggles, and an English/Spanish language selector. The selected language also controls the mechanical event phrases and clues shown in the turn log. The player marker uses `grid_rpg_ai/assets/player_sprite.png`; the goal marker is a procedurally drawn RGBA sprite.
+
+Under **Settings**, choose **Generated map** for a continuous AI-generated illustration of the default map. Fog and markers remain aligned to the logical grid. The illustration does not exactly match the terrain in every cell, so movement and events follow the logical map rather than the picture. The color and image-tile styles remain available.
+
+Enable **Show grid** in Settings to overlay semitransparent cell boundaries on any map style. To generate a solid-color biome mask from the default logical map for use as AI image control, run:
+
+```powershell
+uv run python examples\generate_biome_mask.py
+```
+
+This writes `default_map_biome_mask.png` in the current directory at 100 pixels per cell. Use `--output` to choose another file or `--tile-size` to change the resolution. The palette uses the colors defined in `grid_rpg_ai/data/biomes.py`; the mask has no labels or grid lines. See [the map-generation prompt](./docs/prompt_mapa_default_ia.md) for the palette and instructions.
 
 Choose **Ollama** or **Gemini** under the narration provider selector, then enable AI narration to generate a response after each move. Narration is disabled by default; when disabled or unavailable, the app uses deterministic narration and remains playable. Provider errors are shown in the app. A generation request can take up to 120 seconds. The app never switches providers automatically.
 

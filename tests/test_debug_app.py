@@ -4,6 +4,7 @@ import streamlit as st
 from streamlit.testing.v1 import AppTest
 
 import grid_rpg_ai.llm as llm
+import grid_rpg_ai.render as render
 
 
 APP_PATH = str(Path(__file__).resolve().parents[1] / "examples" / "debug_app.py")
@@ -11,6 +12,90 @@ APP_PATH = str(Path(__file__).resolve().parents[1] / "examples" / "debug_app.py"
 
 def click_button(app, label):
     next(button for button in app.button if button.label == label).click().run()
+
+
+def test_generated_map_load_failure_is_reported(monkeypatch):
+    monkeypatch.setattr(llm, "list_ollama_models", lambda: [])
+    st.cache_data.clear()
+
+    def fail(*args, **kwargs):
+        raise FileNotFoundError("missing map image")
+
+    monkeypatch.setattr(render, "load_map_image", fail)
+    app = AppTest.from_file(APP_PATH, default_timeout=10).run()
+    app.radio(key="map_style").set_value("generated_map").run()
+
+    assert not app.exception
+    assert any("missing map image" in error.value for error in app.error)
+
+
+def test_map_styles_preserve_game_state_and_render_generated_image(monkeypatch):
+    monkeypatch.setattr(llm, "list_ollama_models", lambda: [])
+    frames = []
+    original_render = render.render_frame
+
+    def capture_frame(base_map, *args, **kwargs):
+        frames.append(base_map.copy())
+        return original_render(base_map, *args, **kwargs)
+
+    monkeypatch.setattr(render, "render_frame", capture_frame)
+    app = AppTest.from_file(APP_PATH, default_timeout=10).run()
+    app.checkbox(key="events_enabled").uncheck().run()
+    click_button(app, "➡️")
+    assert app.session_state["game_state"].player_pos == (1, 0)
+    assert app.session_state["game_state"].turn == 1
+    colors = frames[-1]
+
+    app.radio(key="map_style").set_value("images").run()
+    assert not app.exception
+    tiles = frames[-1]
+
+    app.radio(key="map_style").set_value("generated_map").run()
+    assert not app.exception
+    generated = frames[-1]
+    path = Path(__file__).resolve().parents[1] / "grid_rpg_ai" / "assets" / "ai_gen_default_map.png"
+    assert generated.tobytes() == render.load_map_image(path, 10, 10).tobytes()
+    assert generated.tobytes() != colors.tobytes()
+    assert generated.tobytes() != tiles.tobytes()
+    assert app.session_state["game_state"].player_pos == (1, 0)
+    assert app.session_state["game_state"].turn == 1
+    assert any("logical terrain" in caption.value for caption in app.caption)
+
+    app.selectbox(key="language").select("es").run()
+    assert not app.exception
+    assert app.radio(key="map_style").value == "generated_map"
+    assert any("terreno lógico" in caption.value for caption in app.caption)
+
+
+def test_grid_toggle_changes_render_without_resetting_game(monkeypatch):
+    monkeypatch.setattr(llm, "list_ollama_models", lambda: [])
+    frames = []
+    original_render = render.render_frame
+
+    def capture_frame(*args, **kwargs):
+        frame = original_render(*args, **kwargs)
+        frames.append(frame)
+        return frame
+
+    monkeypatch.setattr(render, "render_frame", capture_frame)
+    app = AppTest.from_file(APP_PATH, default_timeout=10).run()
+    app.checkbox(key="events_enabled").uncheck().run()
+    app.checkbox(key="fog_enabled").uncheck().run()
+    click_button(app, "➡️")
+    app.radio(key="map_style").set_value("generated_map").run()
+    without_grid = frames[-1]
+
+    app.checkbox(key="show_grid").check().run()
+    assert not app.exception
+    with_grid = frames[-1]
+    assert with_grid.getpixel((32, 100)) != without_grid.getpixel((32, 100))
+    assert with_grid.getpixel((33, 100)) == without_grid.getpixel((33, 100))
+    assert app.session_state["game_state"].player_pos == (1, 0)
+    assert app.session_state["game_state"].turn == 1
+
+    app.selectbox(key="language").select("es").run()
+    assert app.checkbox(key="show_grid").value
+    assert app.checkbox(key="show_grid").label == "Mostrar cuadrícula"
 
 
 def test_narration_uses_selected_model_only_for_moves(monkeypatch):

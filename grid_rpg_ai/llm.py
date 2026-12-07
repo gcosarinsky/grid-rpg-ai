@@ -10,6 +10,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import HTTPRedirectHandler, Request, build_opener, urlopen
 
 from .data.maps import MapData
+from .data.objectives import objective_description as describe_objective
 from .gamestate import GameState, MoveResult, Position
 from .localization import Language, normalize_language
 
@@ -125,11 +126,14 @@ def build_narration_context(
     language = normalize_language(language)
     final_x, final_y = move_result.final_pos
     if objective_description is None:
-        objective_description = (
-            "Encuentra el objetivo oculto."
-            if language == "es"
-            else "Find the hidden objective."
-        )
+        if state.objective_id is not None:
+            objective_description = describe_objective(state.objective_id, language)
+        else:
+            objective_description = (
+                "Encuentra el objetivo oculto."
+                if language == "es"
+                else "Find the hidden objective."
+            )
     return NarrationContext(
         action=move_result.intended_direction,
         biome=game_map.biome_at(final_x, final_y).key,

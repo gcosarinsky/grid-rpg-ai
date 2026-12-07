@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 from html import escape
 from pathlib import Path
@@ -8,12 +9,14 @@ from random import Random
 import streamlit as st
 
 from grid_rpg_ai.data.maps import get_map
+from grid_rpg_ai.data.objectives import choose_objective, objective_description
 from grid_rpg_ai.gamestate import GameState
 from grid_rpg_ai.llm import (
     DEFAULT_GEMINI_MODEL,
     DEFAULT_OLLAMA_MODEL,
     GeminiProvider,
     NarrationError,
+    NarrationProvider,
     NarrationResponse,
     OllamaProvider,
     build_narration_context,
@@ -34,6 +37,7 @@ from grid_rpg_ai.render import (
     compute_visibility,
     load_map_image,
     load_tiles,
+    make_objective_sprite,
     render_frame,
 )
 from grid_rpg_ai.rules import DEFAULT_EVENT_CHANCE, resolve_move
@@ -64,6 +68,7 @@ def new_game_state() -> GameState:
         cols=MAP.width,
         player_pos=MAP.start,
         goal_pos=MAP.goal,
+        objective_id=choose_objective(),
     )
 
 
@@ -78,6 +83,8 @@ def initialize_session() -> None:
         refresh_ollama()
     if "narration_response" not in st.session_state:
         st.session_state.narration_response = None
+    if "narration_history" not in st.session_state:
+        st.session_state.narration_history = []
 
 
 def refresh_ollama(start: bool = False) -> None:
@@ -161,6 +168,26 @@ def server_gemini_key() -> str:
     return key.strip()
 
 
+class RecordingNarrationProvider:
+    def __init__(self, provider: NarrationProvider, name: str, model: str, turn: int):
+        self.provider = provider
+        self.name = name
+        self.model = model
+        self.turn = turn
+
+    def generate(self, prompt: str) -> str:
+        response = self.provider.generate(prompt)
+        if response.strip():
+            st.session_state.narration_history.append({
+                "turn": self.turn,
+                "provider": self.name,
+                "model": self.model,
+                "prompt": prompt,
+                "response": response,
+            })
+        return response
+
+
 def move_player(direction: str, event_chance: float, language: Language) -> None:
     state: GameState = st.session_state.game_state
     result = resolve_move(
@@ -177,10 +204,12 @@ def move_player(direction: str, event_chance: float, language: Language) -> None
         st.session_state.narration_response = generate_narration(context)
     else:
         try:
+            provider: NarrationProvider
             if st.session_state.narration_provider == "Ollama":
                 if not st.session_state.ollama_models or not st.session_state.ollama_model:
                     raise NarrationError(text("ollama_select_model", language))
-                provider = OllamaProvider(model=st.session_state.ollama_model, timeout=120)
+                model = st.session_state.ollama_model
+                provider = OllamaProvider(model=model, timeout=120)
             elif st.session_state.narration_provider == "Gemini":
                 if st.session_state.gemini_key_source == "session":
                     api_key = st.session_state.gemini_session_key.strip()
@@ -190,11 +219,14 @@ def move_player(direction: str, event_chance: float, language: Language) -> None
                     raise NarrationError("Invalid Gemini API key source.")
                 if not api_key:
                     raise NarrationError(text("gemini_missing_key", language))
-                provider = GeminiProvider(
-                    api_key=api_key, model=st.session_state.gemini_model.strip(), timeout=120
-                )
+                model = st.session_state.gemini_model.strip()
+                provider = GeminiProvider(api_key=api_key, model=model, timeout=120)
             else:
                 raise NarrationError("Invalid narration provider.")
+            if st.session_state.record_narration_history:
+                provider = RecordingNarrationProvider(
+                    provider, st.session_state.narration_provider, model, state.turn
+                )
             with st.spinner(text("generating_narration", language)):
                 st.session_state.narration_response = generate_narration(context, provider)
         except NarrationError as exc:
@@ -315,6 +347,7 @@ def main() -> None:
         else:
             gemini_controls(language)
         st.checkbox(text("enable_llm", language), key="narration_enabled")
+        st.checkbox(text("record_narration_history", language), key="record_narration_history")
         st.subheader(text("move", language))
         event_chance = (
             DEFAULT_EVENT_CHANCE
@@ -347,6 +380,15 @@ def main() -> None:
             disabled=controls_disabled,
         ):
             move_player("down", event_chance, language)
+
+        st.caption(text("narration_history_notice", language))
+        st.download_button(
+            text("download_narration_history", language),
+            data=json.dumps(st.session_state.narration_history, ensure_ascii=False, indent=2),
+            file_name="narration_history.json",
+            mime="application/json",
+            disabled=not st.session_state.narration_history,
+        )
 
         st.divider()
         with st.expander(text("settings", language), expanded=False):
@@ -388,6 +430,10 @@ def main() -> None:
                 st.session_state.narration_response = None
                 state = st.session_state.game_state
 
+    if state.objective_id is not None:
+        st.subheader(text("objective", language))
+        st.markdown(objective_description(state.objective_id, language))
+
     position = state.player_pos
     discovered_coords = {
         (x, y)
@@ -428,7 +474,12 @@ def main() -> None:
         displayed_visibility,
         player_pos=position,
         tile_size=TILE_SIZE,
-        goal_pos=MAP.goal,
+        goal_pos=state.goal_pos,
+        goal_sprite=(
+            make_objective_sprite(state.objective_id, TILE_SIZE)
+            if state.objective_id is not None
+            else None
+        ),
         show_grid=show_grid,
     )
 

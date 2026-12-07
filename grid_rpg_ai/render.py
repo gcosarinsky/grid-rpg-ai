@@ -8,6 +8,7 @@ from PIL import Image, ImageColor, ImageDraw
 
 from grid_rpg_ai.data.biomes import BIOMES, VALID_BIOME_KEYS, get_biome
 from grid_rpg_ai.data.maps import validate_grid
+from grid_rpg_ai.data.objectives import OBJECTIVES
 
 
 Coord = Tuple[int, int]
@@ -39,22 +40,38 @@ def make_player_sprite(size: int = TILE_SIZE) -> Image.Image:
 
 @lru_cache(maxsize=16)
 def _load_player_sprite(size: int) -> Image.Image:
+    path = Path(__file__).resolve().parent / "assets" / "player_sprite.png"
+    return _load_sprite(path, size)
+
+
+def _load_sprite(path: Path, size: int) -> Image.Image:
     if size <= 0:
         raise ValueError("Sprite size must be positive")
 
-    path = Path(__file__).resolve().parent / "assets" / "player_sprite.png"
     with Image.open(path) as source:
         image = source.convert("RGBA")
 
-    # Ignore almost invisible alpha noise when finding the illustrated character.
+    # Ignore almost invisible alpha noise when finding the illustration.
     bounds = image.getchannel("A").point(lambda alpha: 255 if alpha > 2 else 0).getbbox()
     if bounds is None:
-        raise ValueError(f"Player sprite has no visible pixels: {path}")
+        raise ValueError(f"Sprite has no visible pixels: {path}")
     image = image.crop(bounds)
     image.thumbnail((size, size), Image.Resampling.LANCZOS)
     sprite = Image.new("RGBA", (size, size))
     sprite.alpha_composite(image, ((size - image.width) // 2, (size - image.height) // 2))
     return sprite
+
+
+def make_objective_sprite(objective_id: str, size: int = TILE_SIZE) -> Image.Image:
+    return _load_objective_sprite(objective_id, size).copy()
+
+
+@lru_cache(maxsize=32)
+def _load_objective_sprite(objective_id: str, size: int) -> Image.Image:
+    if objective_id not in OBJECTIVES:
+        raise ValueError(f"Unknown objective: {objective_id!r}")
+    path = Path(__file__).resolve().parent / "assets" / "objectives" / f"{objective_id}.png"
+    return _load_sprite(path, size)
 
 
 def make_goal_sprite(size: int = TILE_SIZE) -> Image.Image:
@@ -250,18 +267,18 @@ def render_frame(
             draw.line((0, y * tile_size, frame.width - 1, y * tile_size), fill=(255, 255, 255, 128))
         frame.alpha_composite(overlay)
 
-    if player_sprite is None:
-        player_sprite = make_player_sprite(tile_size)
-
-    px, py = player_pos
-    frame.alpha_composite(player_sprite.convert("RGBA"), (px * tile_size, py * tile_size))
-
     if goal_pos is not None:
         gx, gy = goal_pos
         if visibility[gy][gx] in {"visible", "seen"}:
             if goal_sprite is None:
                 goal_sprite = make_goal_sprite(tile_size)
             frame.alpha_composite(goal_sprite.convert("RGBA"), (gx * tile_size, gy * tile_size))
+
+    if player_sprite is None:
+        player_sprite = make_player_sprite(tile_size)
+
+    px, py = player_pos
+    frame.alpha_composite(player_sprite.convert("RGBA"), (px * tile_size, py * tile_size))
 
     return frame
 

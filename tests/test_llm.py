@@ -9,6 +9,7 @@ import pytest
 
 import grid_rpg_ai.llm as llm
 from grid_rpg_ai.data.maps import create_map_from_grid
+from grid_rpg_ai.data.objectives import OBJECTIVES
 from grid_rpg_ai.gamestate import GameState, MoveResult
 from grid_rpg_ai.llm import (
     NarrationError,
@@ -70,6 +71,26 @@ def test_prompt_uses_grounded_context_without_hidden_goal_coordinates():
     assert "event 6" in prompt
     assert "(1, 1)" not in prompt
     assert "hidden objective" in prompt
+
+
+@pytest.mark.parametrize("objective_id", list(OBJECTIVES))
+@pytest.mark.parametrize("language", ["en", "es"])
+def test_prompt_contains_selected_objective_in_selected_language(objective_id, language):
+    game_map = create_map_from_grid(
+        name="objective_test",
+        grid=[["plains", "road"], ["plains", "ruins"]],
+        start=(0, 0),
+        goal=(1, 1),
+    )
+    state = GameState(2, 2, (0, 0), game_map.goal, objective_id=objective_id)
+    result = MoveResult("right", (1, 0), (1, 0), True)
+
+    prompt = build_narration_prompt(
+        build_narration_context(state, game_map, result, language)
+    )
+
+    assert OBJECTIVES[objective_id][language] in prompt
+    assert str(game_map.goal) not in prompt
 
 
 def test_provider_failure_returns_fallback_and_surfaces_error():

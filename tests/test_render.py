@@ -3,6 +3,7 @@ import pytest
 
 from grid_rpg_ai.data.biomes import get_biome
 from grid_rpg_ai.data.maps import create_default_map
+from grid_rpg_ai.data.objectives import OBJECTIVES
 from grid_rpg_ai.render import (
     apply_fog,
     build_biome_mask,
@@ -11,6 +12,7 @@ from grid_rpg_ai.render import (
     load_map_image,
     load_tiles,
     make_goal_sprite,
+    make_objective_sprite,
     make_player_sprite,
     render_frame,
 )
@@ -59,6 +61,42 @@ def test_player_image_is_visible_within_cell_and_cached_copies_are_independent()
     original = sprite.getpixel((16, 16))
     sprite.putpixel((16, 16), (0, 0, 0, 0))
     assert make_player_sprite(32).getpixel((16, 16)) == original
+
+
+@pytest.mark.parametrize("objective_id", list(OBJECTIVES))
+def test_objective_sprite_is_fitted_and_cached_copies_are_independent(objective_id) -> None:
+    sprite = make_objective_sprite(objective_id, 32)
+    bounds = sprite.getchannel("A").getbbox()
+    assert sprite.size == (32, 32)
+    assert bounds is not None
+    assert bounds[2] - bounds[0] >= 16
+    assert bounds[3] - bounds[1] >= 24
+    assert sprite.getpixel((0, 0))[3] == 0
+
+    original = sprite.getpixel((16, 16))
+    sprite.putpixel((16, 16), (0, 0, 0, 0))
+    assert make_objective_sprite(objective_id, 32).getpixel((16, 16)) == original
+
+
+def test_objective_sprite_rejects_unknown_objectives_and_invalid_size() -> None:
+    with pytest.raises(ValueError, match="Unknown objective"):
+        make_objective_sprite("../tower")
+    with pytest.raises(ValueError, match="positive"):
+        make_objective_sprite("tower", 0)
+
+
+def test_player_remains_visible_on_objective_tile() -> None:
+    size = 8
+    base = Image.new("RGBA", (size, size), (0, 0, 0, 255))
+    goal = Image.new("RGBA", (size, size), (255, 0, 0, 255))
+    player = Image.new("RGBA", (size, size), (0, 255, 0, 255))
+
+    frame = render_frame(
+        base, [["plains"]], [["visible"]], (0, 0), player_sprite=player,
+        tile_size=size, goal_pos=(0, 0), goal_sprite=goal,
+    )
+
+    assert frame.getpixel((4, 4)) == (0, 255, 0, 255)
 
 
 def test_default_player_sprite_is_drawn_at_player_position() -> None:

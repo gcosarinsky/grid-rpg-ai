@@ -1,6 +1,8 @@
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
 
+from .data.objectives import choose_objective
+
 # Coordinates throughout the engine use (x, y). Grid matrices use [y][x].
 Position = Tuple[int, int]
 DEFAULT_LOG_LIMIT = 100
@@ -49,6 +51,7 @@ class GameState:
     inventory: Dict[str, int] = field(default_factory=dict)
     status: Dict[str, bool] = field(default_factory=dict)
     discovered: List[List[bool]] = field(default_factory=list)
+    objective_id: Optional[str] = None
 
     def __post_init__(self):
         """Normalize positions and initialize discovery data after construction.
@@ -140,11 +143,12 @@ class GameState:
         """Reset the session to a fresh state with new start and goal positions.
 
         Turn count, log, inventory, status flags, and discovery data are all
-        cleared. The new starting tile is then marked as discovered and a reset
-        message is added to the log.
+        cleared, and a new objective is chosen. The new starting tile is then
+        marked as discovered and a reset message is added to the log.
         """
         self.player_pos = self._clamp_pos(player_pos)
         self.goal_pos = self._clamp_pos(goal_pos)
+        self.objective_id = choose_objective()
         self.turn = 0
         self.log.clear()
         self.inventory.clear()
@@ -167,6 +171,7 @@ class GameState:
             "cols": self.cols,
             "player_pos": self.player_pos,
             "goal_pos": self.goal_pos,
+            "objective_id": self.objective_id,
             "turn": self.turn,
             "log_limit": self.log_limit,
             "log": self.log,
@@ -187,6 +192,7 @@ class GameState:
             cols=data["cols"],
             player_pos=tuple(data["player_pos"]),
             goal_pos=tuple(data["goal_pos"]),
+            objective_id=data.get("objective_id"),
             turn=data.get("turn", 0),
             log_limit=data.get("log_limit", DEFAULT_LOG_LIMIT),
             log=data.get("log", []),

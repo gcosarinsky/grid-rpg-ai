@@ -20,4 +20,4 @@ build-backend = "setuptools.build_meta"
 include = ["grid_rpg_ai*"]
 
 [tool.setuptools.package-data]
-grid_rpg_ai = ["assets/ai_gen_default_map.png", "assets/player_sprite.png"]
+grid_rpg_ai = ["assets/ai_gen_default_map.png", "assets/player_sprite.png", "assets/objectives/*.png"]

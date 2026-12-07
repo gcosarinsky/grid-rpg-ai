@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 import streamlit as st
@@ -5,6 +6,7 @@ from streamlit.testing.v1 import AppTest
 
 import grid_rpg_ai.llm as llm
 import grid_rpg_ai.render as render
+import grid_rpg_ai.data.objectives as objectives
 
 
 APP_PATH = str(Path(__file__).resolve().parents[1] / "examples" / "debug_app.py")
@@ -12,6 +14,52 @@ APP_PATH = str(Path(__file__).resolve().parents[1] / "examples" / "debug_app.py"
 
 def click_button(app, label):
     next(button for button in app.button if button.label == label).click().run()
+
+
+def test_objective_is_stable_localized_and_reselected_on_reset(monkeypatch):
+    monkeypatch.setattr(llm, "list_ollama_models", lambda: ["local:latest"])
+    chosen = iter(("sanctuary", "tower"))
+    monkeypatch.setattr(objectives, "choice", lambda options: next(chosen))
+    prompts = []
+    monkeypatch.setattr(
+        llm.OllamaProvider, "generate", lambda provider, prompt: prompts.append(prompt) or "Narration"
+    )
+
+    app = AppTest.from_file(APP_PATH, default_timeout=10).run()
+    assert app.session_state["game_state"].objective_id == "sanctuary"
+    assert any(objectives.OBJECTIVES["sanctuary"]["en"] in item.value for item in app.markdown)
+
+    app.selectbox(key="language").select("es").run()
+    assert app.session_state["game_state"].objective_id == "sanctuary"
+    assert any(objectives.OBJECTIVES["sanctuary"]["es"] in item.value for item in app.markdown)
+    app.checkbox(key="narration_enabled").check().run()
+    app.checkbox(key="events_enabled").uncheck().run()
+    click_button(app, "➡️")
+    assert objectives.OBJECTIVES["sanctuary"]["es"] in prompts[-1]
+
+    click_button(app, "Reiniciar partida")
+    assert not app.exception
+    assert app.session_state["game_state"].objective_id == "tower"
+    assert any(objectives.OBJECTIVES["tower"]["es"] in item.value for item in app.markdown)
+
+
+def test_selected_objective_sprite_is_used_after_reset(monkeypatch):
+    monkeypatch.setattr(llm, "list_ollama_models", lambda: [])
+    chosen = iter(("sanctuary", "tower"))
+    monkeypatch.setattr(objectives, "choice", lambda options: next(chosen))
+    sprites = []
+    original_render = render.render_frame
+
+    def capture_frame(*args, **kwargs):
+        sprites.append(kwargs["goal_sprite"].copy())
+        return original_render(*args, **kwargs)
+
+    monkeypatch.setattr(render, "render_frame", capture_frame)
+    app = AppTest.from_file(APP_PATH, default_timeout=10).run()
+    assert sprites[-1].tobytes() == render.make_objective_sprite("sanctuary").tobytes()
+    click_button(app, "Reset game")
+    assert not app.exception
+    assert sprites[-1].tobytes() == render.make_objective_sprite("tower").tobytes()
 
 
 def test_generated_map_load_failure_is_reported(monkeypatch):
@@ -168,6 +216,79 @@ def test_failed_narration_preserves_turn_and_surfaces_error(monkeypatch):
     assert app.session_state["game_state"].turn == 1
     assert app.session_state["narration_response"].used_fallback
     assert any("model failure" in warning.value for warning in app.warning)
+
+
+def test_narration_history_records_exact_exchanges_and_downloads(monkeypatch):
+    calls = []
+    downloads = []
+    monkeypatch.setattr(llm, "list_ollama_models", lambda: ["local:latest"])
+
+    def generate(provider, prompt):
+        calls.append(prompt)
+        return "  Narración con acentos.  "
+
+    def download(label, data, **kwargs):
+        downloads.append((label, data, kwargs))
+
+    monkeypatch.setattr(llm.OllamaProvider, "generate", generate)
+    monkeypatch.setattr(st, "download_button", download)
+    app = AppTest.from_file(APP_PATH, default_timeout=10).run()
+    assert downloads[-1][2]["disabled"]
+    app.checkbox(key="narration_enabled").check().run()
+    app.checkbox(key="events_enabled").uncheck().run()
+    click_button(app, "➡️")
+    assert app.session_state["narration_history"] == []
+
+    app.checkbox(key="record_narration_history").check().run()
+    click_button(app, "➡️")
+    history = app.session_state["narration_history"]
+    assert history == [{
+        "turn": 2,
+        "provider": "Ollama",
+        "model": "local:latest",
+        "prompt": calls[-1],
+        "response": "  Narración con acentos.  ",
+    }]
+    assert not downloads[-1][2]["disabled"]
+    assert downloads[-1][2]["mime"] == "application/json"
+    assert json.loads(downloads[-1][1]) == history
+    app.checkbox(key="record_narration_history").uncheck().run()
+    click_button(app, "⬅️")
+    click_button(app, "Reset game")
+    assert app.session_state["narration_history"] == history
+    assert not app.exception
+
+
+def test_narration_history_is_session_local_and_excludes_failed_requests_and_keys(monkeypatch):
+    monkeypatch.setattr(llm, "list_ollama_models", lambda: [])
+    app = AppTest.from_file(APP_PATH, default_timeout=10).run()
+    app.selectbox(key="narration_provider").select("Gemini").run()
+    app.text_input(key="gemini_session_key").set_value("test-secret-key").run()
+    app.checkbox(key="narration_enabled").check().run()
+    app.checkbox(key="record_narration_history").check().run()
+
+    def fail(provider, prompt):
+        raise llm.NarrationError("model failure")
+
+    monkeypatch.setattr(llm.GeminiProvider, "generate", fail)
+    click_button(app, "➡️")
+    assert app.session_state["narration_history"] == []
+    assert any("model failure" in warning.value for warning in app.warning)
+
+    monkeypatch.setattr(llm.GeminiProvider, "generate", lambda provider, prompt: " ")
+    click_button(app, "➡️")
+    assert app.session_state["narration_history"] == []
+    assert app.session_state["narration_response"].used_fallback
+
+    monkeypatch.setattr(llm.GeminiProvider, "generate", lambda provider, prompt: "Respuesta")
+    click_button(app, "➡️")
+    history = app.session_state["narration_history"]
+    assert history[0]["provider"] == "Gemini"
+    assert history[0]["response"] == "Respuesta"
+    assert "test-secret-key" not in json.dumps(history)
+    other = AppTest.from_file(APP_PATH, default_timeout=10).run()
+    assert other.session_state["narration_history"] == []
+    assert not app.exception
 
 
 def test_refresh_updates_model_selector_and_handles_empty_list(monkeypatch):

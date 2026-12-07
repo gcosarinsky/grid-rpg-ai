@@ -79,7 +79,7 @@ uv run streamlit run examples/debug_app.py
 
 `uv sync` installs the project in editable mode, so the app imports `grid_rpg_ai` as an installed package rather than modifying `sys.path`.
 
-Use the arrow buttons to move. The debug app supports biome events, resettable `GameState`, recent-turn history, color or image tiles, an adjustable vision radius, fog toggles, and an English/Spanish language selector. The selected language also controls the mechanical event phrases and clues shown in the turn log. The player marker uses `grid_rpg_ai/assets/player_sprite.png`; the goal marker is a procedurally drawn RGBA sprite.
+Use the arrow buttons to move. The debug app supports biome events, resettable `GameState`, recent-turn history, color or image tiles, an adjustable vision radius, fog toggles, and an English/Spanish language selector. The selected language also controls the mechanical event phrases and clues shown in the turn log. The player marker uses `grid_rpg_ai/assets/player_sprite.png`; the goal marker uses the image for the selected objective from `grid_rpg_ai/assets/objectives/` and appears once the tile is discovered.
 
 Under **Settings**, choose **Generated map** for a continuous AI-generated illustration of the default map. Fog and markers remain aligned to the logical grid. The illustration does not exactly match the terrain in every cell, so movement and events follow the logical map rather than the picture. The color and image-tile styles remain available.
 
@@ -93,9 +93,16 @@ This writes `default_map_biome_mask.png` in the current directory at 100 pixels 
 
 Choose **Ollama** or **Gemini** under the narration provider selector, then enable AI narration to generate a response after each move. Narration is disabled by default; when disabled or unavailable, the app uses deterministic narration and remains playable. Provider errors are shown in the app. A generation request can take up to 120 seconds. The app never switches providers automatically.
 
+Enable **Record model prompts and responses** to collect successful model responses and their exact prompts, together with the provider, model, and turn. Download the history as JSON with **Download narration history**. Recording is off by default; failed requests and deterministic fallback narration are not recorded. The history remains in the current Streamlit session across game resets and is lost when the session ends unless downloaded. It may contain game details; API keys are not included.
+
 The **Ollama** sidebar panel checks whether the local server is available, lets you start it or refresh its status, and lists installed models. The start button runs `ollama serve` on the machine hosting Streamlit, only if the server is not already reachable. Ollama must be installed and available on that machine's PATH; the app does not download models or stop an existing server. Install models separately with `ollama pull <model-name>`, then refresh the list.
 
 The language selection is carried into both the rules layer and the narration prompt, so generated narration uses the selected language.
+
+Each new or reset game randomly selects a narrative objective. Its description
+appears in the selected language and is included in narration prompts; reaching
+the existing goal tile still determines victory. The map and goal position do
+not change. Serialized game states retain the selected objective.
 
 ## Local narration provider
 

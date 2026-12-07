@@ -35,6 +35,18 @@ UI_TEXT: dict[str, dict[Language, str]] = {
     "narration": {"en": "Narration", "es": "Narración"},
     "narration_provider": {"en": "Narration provider", "es": "Proveedor de narración"},
     "enable_llm": {"en": "Enable AI narration", "es": "Activar narración con IA"},
+    "record_narration_history": {
+        "en": "Record model prompts and responses",
+        "es": "Registrar prompts y respuestas del modelo",
+    },
+    "download_narration_history": {
+        "en": "Download narration history (JSON)",
+        "es": "Descargar historial de narración (JSON)",
+    },
+    "narration_history_notice": {
+        "en": "History is kept in this session and may contain game details. Download it before the session ends.",
+        "es": "El historial se conserva en esta sesión y puede contener detalles de la partida. Descárgalo antes de que termine la sesión.",
+    },
     "gemini_model": {"en": "Gemini model", "es": "Modelo Gemini"},
     "gemini_key_source": {"en": "API key source", "es": "Origen de la clave API"},
     "gemini_session_source": {"en": "Enter my key", "es": "Introducir mi clave"},
@@ -84,6 +96,7 @@ UI_TEXT: dict[str, dict[Language, str]] = {
         "es": "La narración de la aventura aparecerá aquí.",
     },
     "narration_label": {"en": "Narration", "es": "Narración"},
+    "objective": {"en": "Objective", "es": "Objetivo"},
     "position": {"en": "Position", "es": "Posición"},
     "biome": {"en": "Biome", "es": "Bioma"},
     "turn": {"en": "Turn", "es": "Turno"},
